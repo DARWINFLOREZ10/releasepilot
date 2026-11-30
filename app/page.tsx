@@ -18,7 +18,7 @@ export default function Home() {
   async function api(path: string, init: RequestInit = {}) {
     const response = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', 'x-admin-key': token, ...init.headers }, cache: 'no-store' });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Request failed');
+    if (!response.ok) throw new Error(data.error?.message || 'Request failed');
     return data;
   }
 

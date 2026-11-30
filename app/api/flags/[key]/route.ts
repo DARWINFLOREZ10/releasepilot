@@ -1,4 +1,4 @@
-import { readFlagResponse, updateFlagResponse } from '@/lib/http';
+import { readFlagResponse, updateFlagResponse } from '@/lib/handlers';
 
 export const runtime = 'nodejs';
 type Params = { params: Promise<{ key: string }> };

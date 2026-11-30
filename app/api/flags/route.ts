@@ -1,4 +1,4 @@
-import { createFlagResponse, listFlagsResponse } from '@/lib/http';
+import { createFlagResponse, listFlagsResponse } from '@/lib/handlers';
 
 export const runtime = 'nodejs';
 

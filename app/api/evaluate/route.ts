@@ -1,4 +1,4 @@
-import { evaluateResponse } from '@/lib/http';
+import { evaluateResponse } from '@/lib/handlers';
 
 export const runtime = 'nodejs';
 
