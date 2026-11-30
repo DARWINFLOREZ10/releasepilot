@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluate, validateKey, validateRollout } from '../lib/core.ts';
+import { evaluate } from '../lib/cohort.ts';
 
-const flag = { key: 'new_checkout', enabled: true, rollout: 35, salt: 'fixed-salt', version: 1 };
+const flag = { key: 'new_checkout', enabled: true, rollout: 35, salt: 'fixed-salt' };
 
 test('same subject receives stable decision', () => {
   assert.deepEqual(evaluate(flag, 'account-42'), evaluate(flag, 'account-42'));
@@ -25,9 +25,8 @@ test('raising the rollout keeps subjects already included', () => {
   }
 });
 
-test('validation rejects unsafe identifiers and percentages', () => {
-  assert.equal(validateKey('new_checkout'), true);
-  assert.equal(validateKey('../admin'), false);
-  assert.equal(validateRollout(101), false);
-  assert.equal(validateRollout(10.5), false);
+test('a different salt reshuffles the cohort', () => {
+  const subjects = Array.from({ length: 50 }, (_, index) => `subject-${index}`);
+  const buckets = (salt: string) => subjects.map((subject) => evaluate({ ...flag, salt }, subject).bucket);
+  assert.notDeepEqual(buckets('salt-a'), buckets('salt-b'));
 });
