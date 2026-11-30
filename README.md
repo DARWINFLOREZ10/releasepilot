@@ -1,8 +1,10 @@
 # ReleasePilot
 
-A local feature-flag control plane. I create flags, assign a stable cohort, refuse a stale write, and store the change in an audit row.
+[![CI](https://github.com/DARWINFLOREZ10/releasepilot/actions/workflows/ci.yml/badge.svg)](https://github.com/DARWINFLOREZ10/releasepilot/actions/workflows/ci.yml)
 
-**Status:** I built this as a portfolio system. One SQLite file and one admin key. It is not a hosted flag service.
+A feature-flag control plane. I create flags, assign a stable cohort, refuse a stale write, and store the change in an audit row.
+
+**Status:** I built this as a portfolio system. One SQLite file, one admin key, and one read-only evaluate key. It runs as a single instance, not as a hosted flag service.
 
 ## Problem
 
@@ -12,41 +14,167 @@ A boolean flag does not answer three questions a rollout actually has: will this
 
 ```mermaid
 flowchart LR
-  Operator[Operator] --> UI[Next.js UI]
+  Operator[Operator] -->|x-admin-key| UI[Next.js UI]
   UI --> API[Route handlers]
-  API --> DB[(SQLite)]
-  API --> Engine[Evaluator]
+  Service[Application server] -->|x-evaluate-key| API
+  Probe[Platform probe] --> Health["/api/health"]
+  API --> Limit[Rate limit]
+  Limit --> Auth[Key check]
+  Auth --> Engine[Evaluator]
+  Auth --> Store[(SQLite)]
+  Health --> Store
 ```
 
-- **Cohort.** SHA-256 of salt, flag key, and subject maps into 10,000 buckets. A subject included at 25% stays included at 40%. The evaluator does not write a row per subject.
+- **Cohort.** SHA-256 of salt, flag key, and subject maps into 10,000 buckets. A subject included at 25% stays included at 40%. The evaluator does not write a row per subject, and the salt never leaves the server.
 - **Kill switch.** `enabled=false` returns false even when the rollout is 100%.
 - **Conflicts.** `PATCH` requires the current `version`. The update and the audit insert commit together. A stale version returns 409.
-- **Secret.** `ADMIN_KEY` stays in the environment and is compared in constant time. The browser keeps the typed key in memory for the tab and sends it as `x-admin-key`.
+- **Secrets.** `ADMIN_KEY` opens every route. `EVALUATE_KEY` opens only `POST /api/evaluate`. Both stay in the environment, must be at least 24 characters, and are compared in constant time. The browser keeps the typed admin key in memory for the tab and sends it as `x-admin-key`.
+- **Errors.** Every failure has the same body, `{ "error": { "code", "message" } }`, with codes such as `validation_failed`, `version_conflict`, `unauthorized`, and `rate_limited`.
+
+I keep `lib/` split by responsibility so each route handler is a single call:
+
+| File | Responsibility |
+| --- | --- |
+| `lib/cohort.ts` | Bucket hashing and the decision |
+| `lib/flag-store.ts` | SQLite schema, transactions, and the audit trail |
+| `lib/validation.ts` | Request body parsing with explicit messages |
+| `lib/auth.ts` | Admin and evaluate key checks |
+| `lib/rate-limit.ts` | Per-address request budget |
+| `lib/http.ts` | JSON responses and the error envelope |
+| `lib/handlers.ts` | One function per endpoint, composing the above |
 
 ## Run
 
-Node.js 22 or newer (`node:sqlite`). The CI image uses Node 26.
+Node.js 24 LTS, the version in `.nvmrc`, CI, and the Docker image. It ships `node:sqlite` without a flag.
 
 ```bash
 cp .env.example .env.local
-# ADMIN_KEY must be at least 24 characters
+```
+
+Fill in `ADMIN_KEY` and `EVALUATE_KEY` in `.env.local`, each at least 24 characters. I generate them with:
+
+```bash
+openssl rand -base64 32
+```
+
+```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. `npm test` and `npm run build` verify the project. The database file is `data/releasepilot.db` and is gitignored.
+Open `http://localhost:3000` and unlock the console with the admin key. The database file is `data/releasepilot.db` and is gitignored.
 
-`POST /api/flags` creates a disabled flag. `PATCH /api/flags/{key}` with `{"version":1,"enabled":true,"rollout":25}` changes it. `GET /api/flags/{key}` returns the flag and the last 50 audit entries. The flag panel can show those entries. `POST /api/evaluate` with `{"key":"...","subject":"account-42"}` returns the decision, bucket, and version.
+The same image Render runs can be started locally. The volume keeps the database across restarts:
+
+```bash
+docker build -t releasepilot .
+```
+
+```bash
+docker run --rm -p 3000:3000 -v releasepilot-data:/app/data \
+  -e ADMIN_KEY="$(openssl rand -base64 32)" \
+  -e EVALUATE_KEY="$(openssl rand -base64 32)" \
+  releasepilot
+```
+
+### API
+
+```bash
+export RELEASEPILOT_URL=http://localhost:3000
+```
+
+Create a flag. It starts disabled at 0%:
+
+```bash
+curl -s -X POST "$RELEASEPILOT_URL/api/flags" \
+  -H "x-admin-key: $ADMIN_KEY" -H 'content-type: application/json' \
+  -d '{"key":"new_checkout","description":"Gradual release of the checkout flow"}'
+```
+
+```json
+{"key":"new_checkout","description":"Gradual release of the checkout flow","enabled":false,"rollout":0,"version":1,"updated_at":"2026-11-30T16:57:30.211Z"}
+```
+
+Turn it on for 25%, sending the version I read:
+
+```bash
+curl -s -X PATCH "$RELEASEPILOT_URL/api/flags/new_checkout" \
+  -H "x-admin-key: $ADMIN_KEY" -H 'content-type: application/json' \
+  -d '{"version":1,"enabled":true,"rollout":25}'
+```
+
+Sending version 1 again is refused, because the flag is now at version 2:
+
+```json
+{"error":{"code":"version_conflict","message":"Flag new_checkout is at version 2; reload and retry"}}
+```
+
+Evaluate a subject with the read-only key:
+
+```bash
+curl -s -X POST "$RELEASEPILOT_URL/api/evaluate" \
+  -H "x-evaluate-key: $EVALUATE_KEY" -H 'content-type: application/json' \
+  -d '{"key":"new_checkout","subject":"account-42"}'
+```
+
+```json
+{"key":"new_checkout","subject":"account-42","version":2,"enabled":false,"bucket":2798,"reason":"rollout"}
+```
+
+Read the flag and its last 50 audit entries, each with the state before and after:
+
+```bash
+curl -s "$RELEASEPILOT_URL/api/flags/new_checkout" -H "x-admin-key: $ADMIN_KEY"
+```
+
+`GET /api/flags` lists every flag. `GET /api/health` needs no key and returns `{"status":"ok"}` when SQLite answers, or 503 when it does not.
 
 ## Tests
 
-`npm test` covers stable decisions, rollout bounds, validation, the version conflict, route create/update/evaluate, the kill switch, and cohort monotonicity when the percentage increases. CI runs the tests and the production build.
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm test` covers stable decisions, rollout bounds, salt isolation, validation messages, the version conflict, route create/update/evaluate, the kill switch, cohort monotonicity when the percentage increases, the error envelope, the evaluate key working on evaluate and being refused by every flag route, the rate limit window, and the health check with a reachable and an unreachable database.
+
+CI runs lint, typecheck, tests, and the production build, then builds the Docker image, starts it, and waits for `/api/health`.
+
+## Deploy
+
+I deploy to Render from `render.yaml`. It describes one Docker web service with a 1 GB persistent disk at `/app/data`, the health check path, and both keys generated by Render.
+
+1. In the Render dashboard, choose **New** then **Blueprint**.
+2. Connect the `releasepilot` repository and pick the `main` branch. Render reads `render.yaml` and lists the `releasepilot` web service and its disk.
+3. Choose **Apply**. Render builds the Dockerfile, mounts the disk, and routes traffic once `/api/health` returns 200.
+4. Open the service, go to **Environment**, and reveal `ADMIN_KEY`. That is the key the console asks for. `EVALUATE_KEY` is on the same page for application servers.
+5. Open the service URL and unlock the console.
+
+A persistent disk requires a paid instance, so the Blueprint uses the `starter` plan. Render keeps one instance per service with a disk, which matches the single-process design. Pushes to `main` redeploy; the disk survives deploys and restarts.
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `ADMIN_KEY` | yes | none | Opens every route. At least 24 characters. Render generates it. |
+| `EVALUATE_KEY` | no | none | Opens only `POST /api/evaluate`. At least 24 characters. Render generates it. |
+| `RELEASEPILOT_DB` | no | `data/releasepilot.db` | SQLite file path. `/app/data/releasepilot.db` on Render, on the disk. |
+| `RATE_LIMIT_PER_MINUTE` | no | `300` | Requests per client address per minute on authenticated routes. |
+| `PORT` | no | `3000` | Port the server listens on. Render sets it. |
+
+To rotate a key, I edit it on the **Environment** page and Render restarts the service with the new value.
 
 ## Limits
 
-One shared admin key. The evaluate route uses that same key. No organizations, environments, or SDK tokens. SQLite is local to one process. A public deployment would need TLS, a real identity provider, rate limiting, backups, and a separate low-privilege evaluation credential. Subject ids are not stored.
+- One admin key and one evaluate key. There are no users, organizations, environments, or per-service tokens, so the audit records what changed, not who changed it.
+- SQLite is local to one process and one disk. The rate limit lives in that process too, so a second instance would need a shared store for both. I do not export backups; the copies are the disk and the snapshots Render keeps of it.
+- The rate limit trusts the leftmost `X-Forwarded-For` entry from the platform proxy.
+- The UI's Content Security Policy allows inline scripts because Next.js inlines its hydration payload; a nonce per request would remove that.
+- Subject ids are not stored.
 
 ## Decisions
 
 - [ADR 001 Deterministic cohorts](docs/adr-001-deterministic-cohorts.md)
 - [ADR 002 Optimistic audit](docs/adr-002-optimistic-audit.md)
+- [ADR 003 Separate evaluation credential](docs/adr-003-evaluate-credential.md)
+- [ADR 004 Rate limit in process memory](docs/adr-004-process-rate-limit.md)
