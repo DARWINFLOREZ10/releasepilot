@@ -4,6 +4,8 @@
 
 A feature-flag control plane. I create flags, assign a stable cohort, refuse a stale write, and store the change in an audit row.
 
+**Live:** https://releasepilot-bj4q.onrender.com. It runs on Render's free plan, so the first request after idle time waits for the instance to start and the demo data resets on every restart.
+
 **Status:** I built this as a portfolio system. One SQLite file, one admin key, and one read-only evaluate key. It runs as a single instance, not as a hosted flag service.
 
 ## Problem
