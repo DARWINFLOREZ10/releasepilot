@@ -1,7 +1,9 @@
 name: CI
+
 on:
   push:
   pull_request:
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -16,3 +18,27 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: releasepilot:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the image and wait for the health check
+        run: |
+          docker run -d --name releasepilot -p 3000:3000 \
+            -e ADMIN_KEY="$(openssl rand -base64 32)" releasepilot:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs releasepilot
+          exit 1
