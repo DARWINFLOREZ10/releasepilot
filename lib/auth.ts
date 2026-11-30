@@ -19,3 +19,11 @@ export function requireAdmin(request: Request): void {
     throw new ApiError(401, 'unauthorized', 'A valid x-admin-key header is required');
   }
 }
+
+// The evaluate key is read-only: it only opens /api/evaluate, so a service that
+// holds it can ask for decisions but cannot list, create, or change flags.
+export function requireEvaluator(request: Request): void {
+  if (matchesSecret(request.headers.get('x-admin-key'), process.env.ADMIN_KEY)) return;
+  if (matchesSecret(request.headers.get('x-evaluate-key'), process.env.EVALUATE_KEY)) return;
+  throw new ApiError(401, 'unauthorized', 'A valid x-evaluate-key or x-admin-key header is required');
+}
