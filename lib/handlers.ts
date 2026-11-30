@@ -1,6 +1,6 @@
 import { requireAdmin, requireEvaluator } from './auth';
 import { evaluate } from './cohort';
-import { auditLog, createFlag, getFlag, listFlags, updateFlag, withoutSalt } from './flag-store';
+import { auditLog, createFlag, getFlag, listFlags, pingDatabase, updateFlag, withoutSalt } from './flag-store';
 import { ApiError, json, readJson, respond } from './http';
 import { throttle } from './rate-limit';
 import { parseCreateFlag, parseEvaluate, parseUpdateFlag, requireFlagKey } from './validation';
@@ -68,5 +68,19 @@ export function evaluateResponse(request: Request): Promise<Response> {
     const flag = getFlag(key);
     if (!flag) throw notFound(key);
     return json({ key, subject, version: flag.version, ...evaluate(flag, subject) });
+  });
+}
+
+// Unauthenticated and unthrottled so the platform probe can reach it. It reports
+// only whether SQLite answers, never the path or the error text.
+export function healthResponse(): Promise<Response> {
+  return respond(() => {
+    try {
+      pingDatabase();
+    } catch (error) {
+      console.error(error);
+      throw new ApiError(503, 'unavailable', 'Database is not reachable');
+    }
+    return json({ status: 'ok' });
   });
 }
