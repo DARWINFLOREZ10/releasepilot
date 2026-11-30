@@ -1,4 +1,4 @@
-import { requireAdmin } from './auth';
+import { requireAdmin, requireEvaluator } from './auth';
 import { evaluate } from './cohort';
 import { auditLog, createFlag, getFlag, listFlags, updateFlag, withoutSalt } from './flag-store';
 import { ApiError, json, readJson, respond } from './http';
@@ -51,7 +51,7 @@ export function updateFlagResponse(request: Request, rawKey: string): Promise<Re
 
 export function evaluateResponse(request: Request): Promise<Response> {
   return respond(async () => {
-    requireAdmin(request);
+    requireEvaluator(request);
     const { key, subject } = parseEvaluate(await readJson(request));
     const flag = getFlag(key);
     if (!flag) throw notFound(key);
