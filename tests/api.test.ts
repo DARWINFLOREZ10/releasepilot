@@ -10,6 +10,7 @@ closeDatabase();
 const dir = mkdtempSync(join(tmpdir(), 'releasepilot-api-'));
 process.env.RELEASEPILOT_DB = join(dir, 'api.db');
 process.env.ADMIN_KEY = 'test-admin-key-24chars-ok';
+process.env.RATE_LIMIT_PER_MINUTE = '10000';
 
 const adminHeaders = { 'content-type': 'application/json', 'x-admin-key': process.env.ADMIN_KEY };
 

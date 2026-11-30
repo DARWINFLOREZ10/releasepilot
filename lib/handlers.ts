@@ -2,7 +2,19 @@ import { requireAdmin, requireEvaluator } from './auth';
 import { evaluate } from './cohort';
 import { auditLog, createFlag, getFlag, listFlags, updateFlag, withoutSalt } from './flag-store';
 import { ApiError, json, readJson, respond } from './http';
+import { throttle } from './rate-limit';
 import { parseCreateFlag, parseEvaluate, parseUpdateFlag, requireFlagKey } from './validation';
+
+// Throttling runs before the key check so guessing keys spends the same budget as real calls.
+function admin(request: Request): void {
+  throttle(request);
+  requireAdmin(request);
+}
+
+function evaluator(request: Request): void {
+  throttle(request);
+  requireEvaluator(request);
+}
 
 function notFound(key: string): ApiError {
   return new ApiError(404, 'not_found', `Flag ${key} does not exist`);
@@ -10,14 +22,14 @@ function notFound(key: string): ApiError {
 
 export function listFlagsResponse(request: Request): Promise<Response> {
   return respond(() => {
-    requireAdmin(request);
+    admin(request);
     return json(listFlags().map(withoutSalt));
   });
 }
 
 export function createFlagResponse(request: Request): Promise<Response> {
   return respond(async () => {
-    requireAdmin(request);
+    admin(request);
     const { key, description } = parseCreateFlag(await readJson(request));
     const created = createFlag(key, description);
     if (!created) throw new ApiError(409, 'flag_exists', `Flag ${key} already exists`);
@@ -27,7 +39,7 @@ export function createFlagResponse(request: Request): Promise<Response> {
 
 export function readFlagResponse(request: Request, rawKey: string): Promise<Response> {
   return respond(() => {
-    requireAdmin(request);
+    admin(request);
     const key = requireFlagKey(rawKey);
     const flag = getFlag(key);
     if (!flag) throw notFound(key);
@@ -37,7 +49,7 @@ export function readFlagResponse(request: Request, rawKey: string): Promise<Resp
 
 export function updateFlagResponse(request: Request, rawKey: string): Promise<Response> {
   return respond(async () => {
-    requireAdmin(request);
+    admin(request);
     const key = requireFlagKey(rawKey);
     const { version, enabled, rollout } = parseUpdateFlag(await readJson(request));
     const result = updateFlag(key, version, enabled, rollout);
@@ -51,7 +63,7 @@ export function updateFlagResponse(request: Request, rawKey: string): Promise<Re
 
 export function evaluateResponse(request: Request): Promise<Response> {
   return respond(async () => {
-    requireEvaluator(request);
+    evaluator(request);
     const { key, subject } = parseEvaluate(await readJson(request));
     const flag = getFlag(key);
     if (!flag) throw notFound(key);
