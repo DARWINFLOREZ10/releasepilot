@@ -11,14 +11,18 @@ export function CreateFlagForm({ onCreate }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function submit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     setBusy(true);
     setError('');
     try {
       await onCreate(key, description);
       setKey('');
       setDescription('');
+      // Resetting clears the browser's "user touched" state, so the emptied
+      // required key is not painted as invalid right after a successful create.
+      form.reset();
     } catch (failure) {
       setError(errorMessage(failure));
     } finally {
