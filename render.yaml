@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: releasepilot
+    runtime: docker
+    plan: starter
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: releasepilot-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: RELEASEPILOT_DB
+        value: /app/data/releasepilot.db
+      - key: ADMIN_KEY
+        generateValue: true
+      - key: EVALUATE_KEY
+        generateValue: true
