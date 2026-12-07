@@ -6,6 +6,7 @@ export type ErrorCode =
   | 'not_found'
   | 'flag_exists'
   | 'version_conflict'
+  | 'limit_reached'
   | 'unavailable'
   | 'internal';
 
