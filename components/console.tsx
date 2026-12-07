@@ -1,18 +1,20 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import { createClient, RequestError } from '@/components/api-client';
-import { CreateFlagForm } from '@/components/create-flag-form';
-import { EvaluatePanel } from '@/components/evaluate-panel';
-import { FlagList } from '@/components/flag-list';
-import { errorMessage } from '@/components/format';
-import { Notice, type NoticeState } from '@/components/notice';
-import type { Flag } from '@/components/types';
-import { UnlockPanel } from '@/components/unlock-panel';
+import { createClient, RequestError } from './api-client';
+import { CreateFlagForm } from './create-flag-form';
+import { EvaluatePanel } from './evaluate-panel';
+import { FlagList } from './flag-list';
+import { errorMessage } from './format';
+import { Notice, type NoticeState } from './notice';
+import type { Flag } from './types';
+import { UnlockPanel } from './unlock-panel';
 
-export default function Console() {
+type Props = { demo: boolean; initialFlags: Flag[] | null };
+
+export function Console({ demo, initialFlags }: Props) {
   const [adminKey, setAdminKey] = useState('');
-  const [flags, setFlags] = useState<Flag[] | null>(null);
+  const [flags, setFlags] = useState<Flag[] | null>(initialFlags);
   const [loading, setLoading] = useState(false);
   const [unlockError, setUnlockError] = useState('');
   const [notice, setNotice] = useState<NoticeState>(null);
@@ -75,7 +77,7 @@ export default function Console() {
     }
   }
 
-  const unlocked = adminKey !== '';
+  const unlocked = demo || adminKey !== '';
 
   return (
     <div className="shell">
@@ -87,7 +89,9 @@ export default function Console() {
             <p className="muted small">Deterministic rollouts, a kill switch, and an audit row for every change.</p>
           </div>
         </div>
-        {unlocked ? (
+        {demo ? (
+          <span className="pill pill-on">Public demo</span>
+        ) : unlocked ? (
           <div className="session">
             <span className="pill pill-on">Unlocked</span>
             <button type="button" className="button ghost" onClick={lock}>Lock</button>
@@ -100,6 +104,11 @@ export default function Console() {
       <main>
         {unlocked ? (
           <>
+            {demo ? (
+              <p className="demo-banner">
+                Anyone can create and change flags here. Every visitor shares the same data, and it resets when the server restarts.
+              </p>
+            ) : null}
             <Notice notice={notice} />
             <div className="layout">
               <FlagList client={client} flags={flags} loading={loading} onRefresh={() => refresh()} onSave={save} />
@@ -115,7 +124,7 @@ export default function Console() {
       </main>
 
       <footer className="page-foot muted small">
-        ReleasePilot · one SQLite file, one admin key · <a href="/api/health">health</a>
+        ReleasePilot · Next.js, TypeScript, SQLite · <a href="https://github.com/DARWINFLOREZ10/releasepilot">source</a> · <a href="/api/health">health</a>
       </footer>
     </div>
   );

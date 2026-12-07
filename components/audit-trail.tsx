@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import type { Client } from './api-client';
-import { errorMessage, formatTime } from './format';
+import { errorMessage } from './format';
+import { LocalTime } from './local-time';
 import type { AuditEntry } from './types';
 
 function describe(entry: AuditEntry): string[] {
@@ -37,7 +38,7 @@ export function AuditTrail({ client, flagKey, version }: Props) {
         <li key={entry.id}>
           <span className="audit-version">v{entry.after.version}</span>
           <span className="audit-change">{describe(entry).join(' · ')}</span>
-          <time dateTime={entry.occurred_at}>{formatTime(entry.occurred_at)}</time>
+          <LocalTime iso={entry.occurred_at} />
         </li>
       ))}
     </ol>
