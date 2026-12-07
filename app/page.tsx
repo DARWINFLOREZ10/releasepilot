@@ -1,122 +1,13 @@
-'use client';
+import { Console } from '@/components/console';
+import { isDemo, seedDemoFlags } from '@/lib/demo';
+import { listFlags, withoutSalt } from '@/lib/flag-store';
 
-import { useCallback, useMemo, useState } from 'react';
-import { createClient, RequestError } from '@/components/api-client';
-import { CreateFlagForm } from '@/components/create-flag-form';
-import { EvaluatePanel } from '@/components/evaluate-panel';
-import { FlagList } from '@/components/flag-list';
-import { errorMessage } from '@/components/format';
-import { Notice, type NoticeState } from '@/components/notice';
-import type { Flag } from '@/components/types';
-import { UnlockPanel } from '@/components/unlock-panel';
+// Read at request time so the same image serves a locked or a public console
+// depending on the environment it runs in.
+export const dynamic = 'force-dynamic';
 
-export default function Console() {
-  const [adminKey, setAdminKey] = useState('');
-  const [flags, setFlags] = useState<Flag[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [unlockError, setUnlockError] = useState('');
-  const [notice, setNotice] = useState<NoticeState>(null);
-
-  const client = useMemo(() => createClient(adminKey), [adminKey]);
-
-  const lock = useCallback(() => {
-    setAdminKey('');
-    setFlags(null);
-    setNotice(null);
-  }, []);
-
-  const refresh = useCallback(async (activeClient = client) => {
-    setLoading(true);
-    try {
-      setFlags(await activeClient.listFlags());
-    } catch (failure) {
-      if (failure instanceof RequestError && failure.status === 401) lock();
-      setNotice({ tone: 'error', text: errorMessage(failure) });
-    } finally {
-      setLoading(false);
-    }
-  }, [client, lock]);
-
-  async function unlock(candidate: string) {
-    setLoading(true);
-    setUnlockError('');
-    try {
-      const candidateClient = createClient(candidate);
-      setFlags(await candidateClient.listFlags());
-      setAdminKey(candidate);
-      setNotice(null);
-    } catch (failure) {
-      setUnlockError(errorMessage(failure));
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function create(key: string, description: string) {
-    const created = await client.createFlag(key, description);
-    setFlags(current => [...(current ?? []), created].sort((a, b) => a.key.localeCompare(b.key)));
-    setNotice({ tone: 'success', text: `Created ${created.key}. It is off until you turn it on.` });
-  }
-
-  async function save(flag: Flag, change: { enabled: boolean; rollout: number }): Promise<boolean> {
-    try {
-      const updated = await client.updateFlag(flag, change);
-      setFlags(current => current?.map(item => (item.key === updated.key ? updated : item)) ?? null);
-      setNotice({ tone: 'success', text: `${updated.key} is now v${updated.version}: ${updated.enabled ? `serving ${updated.rollout}%` : 'off'}.` });
-      return true;
-    } catch (failure) {
-      const conflict = failure instanceof RequestError && failure.code === 'version_conflict';
-      setNotice({
-        tone: 'error',
-        text: conflict ? `${flag.key} changed since you loaded it. The latest version is loaded; review it and save again.` : errorMessage(failure),
-      });
-      if (conflict) await refresh();
-      return false;
-    }
-  }
-
-  const unlocked = adminKey !== '';
-
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <div>
-            <h1>ReleasePilot</h1>
-            <p className="muted small">Deterministic rollouts, a kill switch, and an audit row for every change.</p>
-          </div>
-        </div>
-        {unlocked ? (
-          <div className="session">
-            <span className="pill pill-on">Unlocked</span>
-            <button type="button" className="button ghost" onClick={lock}>Lock</button>
-          </div>
-        ) : (
-          <span className="pill">Locked</span>
-        )}
-      </header>
-
-      <main>
-        {unlocked ? (
-          <>
-            <Notice notice={notice} />
-            <div className="layout">
-              <FlagList client={client} flags={flags} loading={loading} onRefresh={() => refresh()} onSave={save} />
-              <aside className="side">
-                <CreateFlagForm onCreate={create} />
-                <EvaluatePanel client={client} flags={flags ?? []} />
-              </aside>
-            </div>
-          </>
-        ) : (
-          <UnlockPanel busy={loading} error={unlockError} onUnlock={unlock} />
-        )}
-      </main>
-
-      <footer className="page-foot muted small">
-        ReleasePilot · one SQLite file, one admin key · <a href="/api/health">health</a>
-      </footer>
-    </div>
-  );
+export default function Page() {
+  if (!isDemo()) return <Console demo={false} initialFlags={null} />;
+  seedDemoFlags();
+  return <Console demo initialFlags={listFlags().map(withoutSalt)} />;
 }

@@ -1,18 +1,22 @@
 import { requireAdmin, requireEvaluator } from './auth';
 import { evaluate } from './cohort';
+import { isDemo, requireRoomForFlag, seedDemoFlags } from './demo';
 import { auditLog, createFlag, getFlag, listFlags, pingDatabase, updateFlag, withoutSalt } from './flag-store';
 import { ApiError, json, readJson, respond } from './http';
 import { throttle } from './rate-limit';
 import { parseCreateFlag, parseEvaluate, parseUpdateFlag, requireFlagKey } from './validation';
 
 // Throttling runs before the key check so guessing keys spends the same budget as real calls.
+// In demo mode the keys are not asked for, but the throttle still applies to every visitor.
 function admin(request: Request): void {
   throttle(request);
+  if (isDemo()) return seedDemoFlags();
   requireAdmin(request);
 }
 
 function evaluator(request: Request): void {
   throttle(request);
+  if (isDemo()) return seedDemoFlags();
   requireEvaluator(request);
 }
 
@@ -31,6 +35,7 @@ export function createFlagResponse(request: Request): Promise<Response> {
   return respond(async () => {
     admin(request);
     const { key, description } = parseCreateFlag(await readJson(request));
+    if (isDemo()) requireRoomForFlag();
     const created = createFlag(key, description);
     if (!created) throw new ApiError(409, 'flag_exists', `Flag ${key} already exists`);
     return json(withoutSalt(created), 201);

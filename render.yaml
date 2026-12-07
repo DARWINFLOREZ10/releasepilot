@@ -9,6 +9,8 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      - key: DEMO_MODE
+        value: "true"
       - key: RELEASEPILOT_DB
         value: /app/data/releasepilot.db
       - key: ADMIN_KEY
